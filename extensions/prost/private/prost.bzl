@@ -98,9 +98,13 @@ def _compile_proto(
         additional_args.add_all(prost_toolchain.tonic_opts + tonic_opts, format_each = "--tonic_opt=%s")
         tools = depset([tonic_plugin.executable], transitive = [tools])
 
-    if rustfmt_toolchain:
-        additional_args.add("--rustfmt={}".format(rustfmt_toolchain.rustfmt.path))
-        tools = depset(transitive = [tools, rustfmt_toolchain.all_files])
+    if prost_toolchain.prost_serde_plugin:
+        prost_serde_plugin = prost_toolchain.prost_serde_plugin[DefaultInfo].files_to_run
+        additional_args.add(prost_toolchain.prost_serde_plugin_flag % prost_serde_plugin.executable.path)
+        additional_args.add("--prost-serde_opt=no_include")
+        additional_args.add("--is_prost_serde")
+        additional_args.add_all(prost_toolchain.prost_serde_opts, format_each = "--prost-serde_opt=%s")
+        tools = depset([prost_serde_plugin.executable], transitive = [tools])
 
     additional_inputs = depset(
         [deps_info_file, proto_info.direct_descriptor_set] + [dep[ProstProtoInfo].package_info for dep in deps],
@@ -440,6 +444,10 @@ def _rust_prost_toolchain_impl(ctx):
     if any(tonic_attrs) and not all(tonic_attrs):
         fail("When one tonic attribute is added, all must be added")
 
+    prost_serde_attrs = [ctx.attr.prost_serde_plugin_flag, ctx.attr.prost_serde_plugin]
+    if any(prost_serde_attrs) and not all(prost_serde_attrs):
+        fail("When one prost_serde attribute is added, all must be added")
+
     proto_toolchain = proto_toolchains.find_toolchain(
         ctx,
         legacy_attr = "_legacy_proto_toolchain",
@@ -458,6 +466,9 @@ def _rust_prost_toolchain_impl(ctx):
         prost_plugin = ctx.attr.prost_plugin,
         prost_plugin_flag = ctx.attr.prost_plugin_flag,
         prost_runtime = ctx.attr.prost_runtime,
+        prost_serde_opts = ctx.attr.prost_serde_opts,
+        prost_serde_plugin = ctx.attr.prost_serde_plugin,
+        prost_serde_plugin_flag = ctx.attr.prost_serde_plugin_flag,
         prost_types = ctx.attr.prost_types,
         proto_compiler = proto_compiler,
         protoc_opts = ctx.fragments.proto.experimental_protoc_opts,
@@ -500,6 +511,18 @@ rust_prost_toolchain = rule(
             providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
             mandatory = True,
             aspects = [rust_analyzer_aspect],
+        ),
+        "prost_serde_opts": attr.string_list(
+            doc = "Additional options to add to Prost Serde.",
+        ),
+        "prost_serde_plugin": attr.label(
+            doc = "Additional plugins to add to Prost Serde.",
+            cfg = "exec",
+            executable = True,
+        ),
+        "prost_serde_plugin_flag": attr.string(
+            doc = "Prost Serde plugin flag format. (e.g. `--plugin=protoc-gen-prost-serde=%s`)",
+            default = "--plugin=protoc-gen-prost-serde=%s",
         ),
         "prost_types": attr.label(
             doc = "The Prost types crates to use.",

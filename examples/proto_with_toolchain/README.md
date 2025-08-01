@@ -117,6 +117,14 @@ crate.annotation(
     crate = "protoc-gen-tonic",
     gen_binaries = ["protoc-gen-tonic"],
 )
+crate.spec(
+    package = "protoc-gen-prost-serde",
+    version = "0.3.0",
+)
+crate.annotation(
+    crate = "protoc-gen-prost-serde",
+    gen_binaries = ["protoc-gen-prost-serde"],
+)
 
 # Other Rust dependencies ...
 
@@ -156,6 +164,7 @@ rust_prost_toolchain(
     name = "prost_toolchain_impl",
     prost_plugin = "@crates//:protoc-gen-prost__protoc-gen-prost",
     prost_runtime = ":prost_runtime",
+    prost_serde_plugin = "@crates//:protoc-gen-prost-serde__protoc-gen-prost-serde",
     prost_types = "@crates//:prost-types",
     proto_compiler = "@protobuf//:protoc",
     tonic_plugin = "@crates//:protoc-gen-tonic__protoc-gen-tonic",

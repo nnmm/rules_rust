@@ -471,6 +471,9 @@ struct Args {
     /// Whether to generate tonic code.
     is_tonic: bool,
 
+    /// Whether to generate prost-serde code.
+    is_prost_serde: bool,
+
     /// Extra arguments to pass to protoc.
     extra_args: Vec<String>,
 }
@@ -493,6 +496,7 @@ impl Args {
         let mut tonic_or_prost_opts = Vec::new();
         let mut direct_dep_crate_names = Vec::new();
         let mut is_tonic = false;
+        let mut is_prost_serde = false;
         let mut compile_well_known_types = false;
 
         let mut extra_args = Vec::new();
@@ -514,6 +518,11 @@ impl Args {
 
             if arg == "--is_tonic" {
                 is_tonic = true;
+                return;
+            }
+
+            if arg == "--is_prost_serde" {
+                is_prost_serde = true;
                 return;
             }
 
@@ -612,6 +621,9 @@ impl Args {
             if is_tonic {
                 extra_args.push(format!("--tonic_opt={}", tonic_or_prost_opt));
             }
+            if is_prost_serde {
+                extra_args.push(format!("--prost-serde_opt={}", tonic_or_prost_opt));
+            }
         }
 
         if protoc.is_none() {
@@ -664,6 +676,7 @@ impl Args {
             proto_paths,
             direct_dep_crate_names,
             is_tonic,
+            is_prost_serde,
             label: label.unwrap(),
             extra_args,
             compile_well_known_types,
@@ -769,6 +782,7 @@ fn main() {
         proto_paths,
         direct_dep_crate_names,
         is_tonic,
+        is_prost_serde,
         extra_args,
         compile_well_known_types,
     } = Args::parse().expect("Failed to parse args");
@@ -816,11 +830,17 @@ fn main() {
     if is_tonic {
         args.push(format!("--tonic_out={}", out_dir.display()));
     }
+    if is_prost_serde {
+        args.push(format!("--prost-serde_out={}", out_dir.display()));
+    }
 
     if compile_well_known_types {
         args.push("--prost_opt=compile_well_known_types".to_owned());
         if is_tonic {
             args.push("--tonic_opt=compile_well_known_types".to_owned());
+        }
+        if is_prost_serde {
+            args.push("--prost-serde_opt=compile_well_known_types".to_owned());
         }
     }
 

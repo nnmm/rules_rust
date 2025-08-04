@@ -486,7 +486,7 @@ rust_prost_toolchain = rule(
             doc = "Additional options to add to Prost.",
         ),
         "prost_plugin": attr.label(
-            doc = "Additional plugins to add to Prost.",
+            doc = "The Prost plugin for protoc. Must be an executable whose name matches the 'prost_plugin_flag' attribute..",
             cfg = "exec",
             executable = True,
             mandatory = True,
@@ -496,13 +496,13 @@ rust_prost_toolchain = rule(
             default = "--plugin=protoc-gen-prost=%s",
         ),
         "prost_runtime": attr.label(
-            doc = "The Prost runtime crates to use.",
+            doc = "The Prost runtime crate to use.",
             providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
             mandatory = True,
             aspects = [rust_analyzer_aspect],
         ),
         "prost_types": attr.label(
-            doc = "The Prost types crates to use.",
+            doc = "The Prost types crate to use.",
             providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
             mandatory = True,
         ),
@@ -515,7 +515,7 @@ rust_prost_toolchain = rule(
             doc = "Additional options to add to Tonic.",
         ),
         "tonic_plugin": attr.label(
-            doc = "Additional plugins to add to Tonic.",
+            doc = "The Tonic plugin for protoc. Must be an executable whose name matches the 'tonic_plugin_flag' attribute.",
             cfg = "exec",
             executable = True,
         ),
@@ -524,7 +524,7 @@ rust_prost_toolchain = rule(
             default = "--plugin=protoc-gen-tonic=%s",
         ),
         "tonic_runtime": attr.label(
-            doc = "The Tonic runtime crates to use.",
+            doc = "The Tonic runtime crate to use.",
             providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
             aspects = [rust_analyzer_aspect],
         ),

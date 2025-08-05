@@ -153,7 +153,7 @@ const ADDITIONAL_CONTENT_HEADER: &str =
 /// ```
 fn generate_lib_rs(
     prost_outputs: &BTreeSet<PathBuf>,
-    is_tonic: bool,
+    use_tonic: bool,
     direct_dep_crate_names: Vec<String>,
     additional_content: String,
 ) -> String {
@@ -177,7 +177,7 @@ fn generate_lib_rs(
             .expect("Failed to convert to str")
             .to_string();
 
-        if is_tonic {
+        if use_tonic {
             package = package
                 .strip_suffix(".tonic")
                 .expect("Failed to strip suffix")
@@ -469,7 +469,7 @@ struct Args {
     rustfmt: Option<PathBuf>,
 
     /// Whether to generate tonic code.
-    is_tonic: bool,
+    use_tonic: bool,
 
     /// Extra arguments to pass to protoc.
     extra_args: Vec<String>,
@@ -492,7 +492,7 @@ impl Args {
         let mut label: Option<String> = None;
         let mut tonic_or_prost_opts = Vec::new();
         let mut direct_dep_crate_names = Vec::new();
-        let mut is_tonic = false;
+        let mut use_tonic = false;
         let mut compile_well_known_types = false;
 
         let mut extra_args = Vec::new();
@@ -512,8 +512,8 @@ impl Args {
                 return;
             }
 
-            if arg == "--is_tonic" {
-                is_tonic = true;
+            if arg == "--use_tonic" {
+                use_tonic = true;
                 return;
             }
 
@@ -609,7 +609,7 @@ impl Args {
 
         for tonic_or_prost_opt in tonic_or_prost_opts {
             extra_args.push(format!("--prost_opt={}", tonic_or_prost_opt));
-            if is_tonic {
+            if use_tonic {
                 extra_args.push(format!("--tonic_opt={}", tonic_or_prost_opt));
             }
         }
@@ -663,7 +663,7 @@ impl Args {
             rustfmt,
             proto_paths,
             direct_dep_crate_names,
-            is_tonic,
+            use_tonic,
             label: label.unwrap(),
             extra_args,
             compile_well_known_types,
@@ -768,7 +768,7 @@ fn main() {
         rustfmt,
         proto_paths,
         direct_dep_crate_names,
-        is_tonic,
+        use_tonic,
         extra_args,
         compile_well_known_types,
     } = Args::parse().expect("Failed to parse args");
@@ -793,7 +793,7 @@ fn main() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    if has_services && !is_tonic {
+    if has_services && !use_tonic {
         eprintln!("Warning: Service definitions will not be generated because the prost toolchain did not define a tonic plugin.");
     }
 
@@ -813,13 +813,13 @@ fn main() {
     let mut args = Vec::new();
 
     args.push(format!("--prost_out={}", out_dir.display()));
-    if is_tonic {
+    if use_tonic {
         args.push(format!("--tonic_out={}", out_dir.display()));
     }
 
     if compile_well_known_types {
         args.push("--prost_opt=compile_well_known_types".to_owned());
-        if is_tonic {
+        if use_tonic {
             args.push("--tonic_opt=compile_well_known_types".to_owned());
         }
     }
@@ -869,7 +869,7 @@ fn main() {
     // defined (a natural and expected situation). To guarantee consistent outputs, all
     // `.rs` files are either renamed to `.tonic.rs` if there is no `.tonic.rs` or prepended
     // to the existing `.tonic.rs`.
-    if is_tonic {
+    if use_tonic {
         let tonic_files: BTreeSet<PathBuf> = find_generated_rust_files(&out_dir);
 
         for tonic_file in tonic_files.iter() {
@@ -929,7 +929,7 @@ fn main() {
             } else {
                 &package_name
             };
-            let file_stem = format!("{}{}", file_stem, if is_tonic { ".tonic" } else { "" });
+            let file_stem = format!("{}{}", file_stem, if use_tonic { ".tonic" } else { "" });
             let empty_rs_file = out_dir.join(format!("{}.rs", file_stem));
             fs::write(&empty_rs_file, "").expect("Failed to write file.");
             rust_files.insert(empty_rs_file);
@@ -944,7 +944,7 @@ fn main() {
         &out_librs,
         generate_lib_rs(
             &rust_files,
-            is_tonic,
+            use_tonic,
             direct_dep_crate_names,
             additional_content,
         ),

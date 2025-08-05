@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::fmt::{Display, Formatter, Write};
+use std::fmt::{Display, Formatter};
 use std::fs;
-use std::io::BufRead;
+use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process;
@@ -153,7 +153,6 @@ const ADDITIONAL_CONTENT_HEADER: &str =
 /// ```
 fn generate_lib_rs(
     prost_outputs: &BTreeSet<PathBuf>,
-    use_tonic: bool,
     direct_dep_crate_names: Vec<String>,
     additional_content: String,
 ) -> String {
@@ -170,19 +169,12 @@ fn generate_lib_rs(
     };
 
     for path in prost_outputs.iter() {
-        let mut package = path
+        let package = path
             .file_stem()
             .expect("Failed to get file stem")
             .to_str()
             .expect("Failed to convert to str")
             .to_string();
-
-        if use_tonic {
-            package = package
-                .strip_suffix(".tonic")
-                .expect("Failed to strip suffix")
-                .to_string()
-        };
 
         if package.is_empty() {
             continue;
@@ -210,6 +202,7 @@ fn generate_lib_rs(
 
 /// Write out a rust module and all of its submodules.
 fn write_module(content: &mut String, module: &Module, depth: usize) {
+    use std::fmt::Write;
     if module.name.is_empty() {
         content
             .write_str(&module.contents)
@@ -468,6 +461,9 @@ struct Args {
     /// The path to the rustfmt binary.
     rustfmt: Option<PathBuf>,
 
+    /// Whether to generate serde instances.
+    use_prost_serde: bool,
+
     /// Whether to generate tonic code.
     use_tonic: bool,
 
@@ -492,6 +488,7 @@ impl Args {
         let mut label: Option<String> = None;
         let mut tonic_or_prost_opts = Vec::new();
         let mut direct_dep_crate_names = Vec::new();
+        let mut use_prost_serde = false;
         let mut use_tonic = false;
         let mut compile_well_known_types = false;
 
@@ -509,6 +506,11 @@ impl Args {
                         .expect("Failed to strip -I")
                         .to_string(),
                 );
+                return;
+            }
+
+            if arg == "--use_prost_serde" {
+                use_prost_serde = true;
                 return;
             }
 
@@ -663,6 +665,7 @@ impl Args {
             rustfmt,
             proto_paths,
             direct_dep_crate_names,
+            use_prost_serde,
             use_tonic,
             label: label.unwrap(),
             extra_args,
@@ -768,6 +771,7 @@ fn main() {
         rustfmt,
         proto_paths,
         direct_dep_crate_names,
+        use_prost_serde,
         use_tonic,
         extra_args,
         compile_well_known_types,
@@ -813,6 +817,9 @@ fn main() {
     let mut args = Vec::new();
 
     args.push(format!("--prost_out={}", out_dir.display()));
+    if use_prost_serde {
+        args.push(format!("--prost-serde_out={}", out_dir.display()));
+    }
     if use_tonic {
         args.push(format!("--tonic_out={}", out_dir.display()));
     }
@@ -867,52 +874,71 @@ fn main() {
     // Not all proto files will consistently produce `.rs` or `.tonic.rs` files. This is
     // caused by the proto file being transpiled not having an RPC service or other protos
     // defined (a natural and expected situation). To guarantee consistent outputs, all
-    // `.rs` files are either renamed to `.tonic.rs` if there is no `.tonic.rs` or prepended
-    // to the existing `.tonic.rs`.
+    // `tonic.rs` files are either renamed to `.rs` if there is no `.rs` or appended
+    // to the existing `.rs` file otherwise.
     if use_tonic {
-        let tonic_files: BTreeSet<PathBuf> = find_generated_rust_files(&out_dir);
-
-        for tonic_file in tonic_files.iter() {
-            let tonic_path_str = tonic_file.to_str().expect("Failed to convert to str");
-            let filename = tonic_file
+        for file_path in find_generated_rust_files(&out_dir) {
+            let file_name_str = file_path
                 .file_name()
                 .expect("Failed to get file name")
                 .to_str()
                 .expect("Failed to convert to str");
 
-            let is_tonic_file = filename.ends_with(".tonic.rs");
+            if let Some(stem) = file_name_str.strip_suffix(".tonic.rs") {
+                let contents = fs::read(&file_path).unwrap_or_else(|err| {
+                    panic!("Failed to read file '{}': {}", file_path.display(), err)
+                });
 
-            if is_tonic_file {
-                let rs_file_str = format!(
-                    "{}.rs",
-                    tonic_path_str
-                        .strip_suffix(".tonic.rs")
-                        .expect("Failed to strip suffix.")
-                );
-                let rs_file = PathBuf::from(&rs_file_str);
+                let rs_file_path = file_path.with_file_name(format!("{stem}.rs"));
 
-                if rs_file.exists() {
-                    let rs_content = fs::read_to_string(&rs_file).expect("Failed to read file.");
-                    let tonic_content =
-                        fs::read_to_string(tonic_file).expect("Failed to read file.");
-                    fs::write(tonic_file, format!("{}\n{}", rs_content, tonic_content))
-                        .expect("Failed to write file.");
-                    fs::remove_file(&rs_file).unwrap_or_else(|err| {
-                        panic!("Failed to remove file: {err:?}: {rs_file:?}")
+                // This will append to the .rs file, or create it if it doesn't exist.
+                let file = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&rs_file_path)
+                    .unwrap_or_else(|err| {
+                        panic!("Failed to open '{}': {}", rs_file_path.display(), err)
                     });
-                }
-            } else {
-                let real_tonic_file = PathBuf::from(format!(
-                    "{}.tonic.rs",
-                    tonic_path_str
-                        .strip_suffix(".rs")
-                        .expect("Failed to strip suffix.")
-                ));
-                if real_tonic_file.exists() {
-                    continue;
-                }
-                fs::rename(tonic_file, &real_tonic_file).unwrap_or_else(|err| {
-                    panic!("Failed to rename file: {err:?}: {tonic_file:?} -> {real_tonic_file:?}");
+                let mut writer = BufWriter::new(file);
+                writer.write_all(b"\n").unwrap();
+                writer.write_all(&contents).unwrap();
+
+                fs::remove_file(&file_path).unwrap_or_else(|err| {
+                    panic!("Failed to remove file '{}': {}", file_path.display(), err);
+                });
+            }
+        }
+    }
+
+    if use_prost_serde {
+        for file_path in find_generated_rust_files(&out_dir) {
+            let file_name_str = file_path
+                .file_name()
+                .expect("Failed to get file name")
+                .to_str()
+                .expect("Failed to convert to str");
+
+            if let Some(stem) = file_name_str.strip_suffix(".serde.rs") {
+                let contents = fs::read(&file_path).unwrap_or_else(|err| {
+                    panic!("Failed to read file '{}': {}", file_path.display(), err)
+                });
+
+                let rs_file_path = file_path.with_file_name(format!("{stem}.rs"));
+
+                // This will append to the .rs file, or create it if it doesn't exist.
+                let file = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&rs_file_path)
+                    .unwrap_or_else(|err| {
+                        panic!("Failed to open '{}': {}", rs_file_path.display(), err)
+                    });
+                let mut writer = BufWriter::new(file);
+                writer.write_all(b"\n").unwrap();
+                writer.write_all(&contents).unwrap();
+
+                fs::remove_file(&file_path).unwrap_or_else(|err| {
+                    panic!("Failed to remove file '{}': {}", file_path.display(), err);
                 });
             }
         }
@@ -929,7 +955,6 @@ fn main() {
             } else {
                 &package_name
             };
-            let file_stem = format!("{}{}", file_stem, if use_tonic { ".tonic" } else { "" });
             let empty_rs_file = out_dir.join(format!("{}.rs", file_stem));
             fs::write(&empty_rs_file, "").expect("Failed to write file.");
             rust_files.insert(empty_rs_file);
@@ -942,12 +967,7 @@ fn main() {
     // Write outputs
     fs::write(
         &out_librs,
-        generate_lib_rs(
-            &rust_files,
-            use_tonic,
-            direct_dep_crate_names,
-            additional_content,
-        ),
+        generate_lib_rs(&rust_files, direct_dep_crate_names, additional_content),
     )
     .expect("Failed to write file.");
     fs::write(

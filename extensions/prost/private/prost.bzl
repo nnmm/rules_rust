@@ -65,10 +65,12 @@ def _compile_proto(
 
     tonic_opts = []
     prost_opts = []
+    prost_serde_opts = []
     additional_srcs = []
     for transform_info in transform_infos:
         tonic_opts.extend(transform_info.tonic_opts)
         prost_opts.extend(transform_info.prost_opts)
+        prost_serde_opts.extend(transform_info.prost_serde_opts)
         additional_srcs.append(transform_info.srcs)
 
     all_additional_srcs = depset(transitive = additional_srcs)
@@ -88,6 +90,15 @@ def _compile_proto(
     additional_args.add("--descriptor_set={}".format(proto_info.direct_descriptor_set.path))
     additional_args.add("--additional_srcs={}".format(",".join([f.path for f in all_additional_srcs.to_list()])))
     additional_args.add_all(prost_toolchain.prost_opts + prost_opts, format_each = "--prost_opt=%s")
+
+    if prost_toolchain.prost_serde_plugin:
+        prost_serde_plugin = prost_toolchain.prost_serde_plugin[DefaultInfo].files_to_run
+        additional_args.add(prost_toolchain.prost_serde_plugin_flag % prost_serde_plugin.executable.path)
+        additional_args.add("--prost-serde_opt=no_include")
+        additional_args.add("--use_prost_serde")
+
+        additional_args.add_all(prost_toolchain.prost_serde_opts + prost_serde_opts, format_each = "--prost_serde_opt=%s")
+        tools = depset([prost_serde_plugin.executable], transitive = [tools])
 
     if prost_toolchain.tonic_plugin:
         tonic_plugin = prost_toolchain.tonic_plugin[DefaultInfo].files_to_run
@@ -235,7 +246,7 @@ def _rust_prost_aspect_impl(target, ctx):
     rustfmt_toolchain = ctx.toolchains["@rules_rust//rust/rustfmt:toolchain_type"]
     prost_toolchain = ctx.toolchains[TOOLCHAIN_TYPE]
     rust_analyzer_deps = []
-    runtimes = [prost_toolchain.prost_runtime, prost_toolchain.tonic_runtime]
+    runtimes = [prost_toolchain.prost_runtime, prost_toolchain.tonic_runtime, prost_toolchain.pbjson, prost_toolchain.pbjson_types, prost_toolchain.serde]
     if not prost_toolchain.compile_well_known_types:
         runtimes.append(prost_toolchain.prost_types)
     for prost_runtime in runtimes:
@@ -440,6 +451,10 @@ def _rust_prost_toolchain_impl(ctx):
     if any(tonic_attrs) and not all(tonic_attrs):
         fail("When one tonic attribute is added, all must be added")
 
+    prost_serde_attrs = [ctx.attr.prost_serde_plugin_flag, ctx.attr.prost_serde_plugin, ctx.attr.pbjson, ctx.attr.pbjson_types, ctx.attr.serde]
+    if any(prost_serde_attrs) and not all(prost_serde_attrs):
+        fail("When one prost_serde attribute is added, all must be added")
+
     proto_toolchain = proto_toolchains.find_toolchain(
         ctx,
         legacy_attr = "_legacy_proto_toolchain",
@@ -458,7 +473,13 @@ def _rust_prost_toolchain_impl(ctx):
         prost_plugin = ctx.attr.prost_plugin,
         prost_plugin_flag = ctx.attr.prost_plugin_flag,
         prost_runtime = ctx.attr.prost_runtime,
+        prost_serde_opts = ctx.attr.prost_serde_opts,
+        prost_serde_plugin = ctx.attr.prost_serde_plugin,
+        prost_serde_plugin_flag = ctx.attr.prost_serde_plugin_flag,
         prost_types = ctx.attr.prost_types,
+        pbjson = ctx.attr.pbjson,
+        pbjson_types = ctx.attr.pbjson_types,
+        serde = ctx.attr.serde,
         proto_compiler = proto_compiler,
         protoc_opts = ctx.fragments.proto.experimental_protoc_opts,
         tonic_opts = ctx.attr.tonic_opts,
@@ -501,10 +522,34 @@ rust_prost_toolchain = rule(
             mandatory = True,
             aspects = [rust_analyzer_aspect],
         ),
+        "prost_serde_opts": attr.string_list(
+            doc = "Additional options to add to prost-serde.",
+        ),
+        "prost_serde_plugin": attr.label(
+            doc =  "The prost-serde plugin for protoc. Must be an executable whose name matches the 'prost_serde_plugin_flag' attribute.",
+            cfg = "exec",
+            executable = True,
+        ),
+        "prost_serde_plugin_flag": attr.string(
+            doc = "prost-serde plugin flag format. (e.g. `--plugin=protoc-gen-prost-serde=%s`))",
+            default = "--plugin=protoc-gen-prost-serde=%s",
+        ),
         "prost_types": attr.label(
             doc = "The Prost types crate to use.",
             providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
             mandatory = True,
+        ),
+        "pbjson": attr.label(
+            doc = "The pbjson crate to use. Only required when prost_serde_plugin is used.",
+            providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
+        ),
+        "pbjson_types": attr.label(
+            doc = "The pbjson_types types crate to use. Only required when prost_serde_plugin is used.",
+            providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
+        ),
+        "serde": attr.label(
+            doc = "The serde crate to use. Only required when prost_serde_plugin is used.",
+            providers = [[rust_common.crate_info], [rust_common.crate_group_info]],
         ),
         "proto_compiler": attr.label(
             doc = "The protoc compiler to use. Note that this attribute is deprecated - prefer to use --incompatible_enable_proto_toolchain_resolution.",

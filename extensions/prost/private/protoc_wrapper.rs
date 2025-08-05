@@ -724,7 +724,7 @@ fn get_package_name(descriptor_set: &FileDescriptorSet) -> Option<String> {
 ///
 /// If the proto file contains any messages, enums, or services, then it should generate a rust file.
 /// If the proto file only contains extensions, then it will not generate any rust files.
-fn expect_fs_file_to_be_generated(descriptor_set: &FileDescriptorSet) -> bool {
+fn expect_rs_file_to_be_generated(descriptor_set: &FileDescriptorSet) -> bool {
     let mut expect_rs = false;
 
     for file in descriptor_set.file.iter() {
@@ -777,7 +777,7 @@ fn main() {
 
     let descriptor_set = parse_descriptor_set_file(&descriptor_set);
     let package_name = get_package_name(&descriptor_set).unwrap_or_default();
-    let expect_rs = expect_fs_file_to_be_generated(&descriptor_set);
+    let expect_rs = expect_rs_file_to_be_generated(&descriptor_set);
     let has_services = has_services(&descriptor_set);
     let additional_content = additional_srcs
         .into_iter()
@@ -1255,7 +1255,7 @@ mod test {
     }
 
     #[test]
-    fn expect_fs_file_to_be_generated_test() {
+    fn expect_rs_file_to_be_generated_test() {
         {
             // Empty descriptor set should create a file.
             let descriptor_set = FileDescriptorSet {
@@ -1264,7 +1264,7 @@ mod test {
                     ..FileDescriptorProto::default()
                 }],
             };
-            assert!(expect_fs_file_to_be_generated(&descriptor_set));
+            assert!(expect_rs_file_to_be_generated(&descriptor_set));
         }
         {
             // Descriptor set with only message should create a file.
@@ -1278,7 +1278,7 @@ mod test {
                     ..FileDescriptorProto::default()
                 }],
             };
-            assert!(expect_fs_file_to_be_generated(&descriptor_set));
+            assert!(expect_rs_file_to_be_generated(&descriptor_set));
         }
         {
             // Descriptor set with only enum should create a file.
@@ -1292,7 +1292,7 @@ mod test {
                     ..FileDescriptorProto::default()
                 }],
             };
-            assert!(expect_fs_file_to_be_generated(&descriptor_set));
+            assert!(expect_rs_file_to_be_generated(&descriptor_set));
         }
         {
             // Descriptor set with only service should create a file.
@@ -1306,7 +1306,7 @@ mod test {
                     ..FileDescriptorProto::default()
                 }],
             };
-            assert!(expect_fs_file_to_be_generated(&descriptor_set));
+            assert!(expect_rs_file_to_be_generated(&descriptor_set));
         }
         {
             // Descriptor set with only extensions should not create a file.
@@ -1320,7 +1320,7 @@ mod test {
                     ..FileDescriptorProto::default()
                 }],
             };
-            assert!(!expect_fs_file_to_be_generated(&descriptor_set));
+            assert!(!expect_rs_file_to_be_generated(&descriptor_set));
         }
     }
 
